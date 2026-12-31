@@ -1,0 +1,32 @@
+title: Download Piped Into A Shell
+id: 6d2f0c1e-6d3b-4a3c-9d57-2f1d3c8a7b10
+status: experimental
+description: >-
+  A shell command line sends a download straight into a shell interpreter. It needs a parent such as cron, a service or a
+  dropper that passes the whole pipeline to sh -c. A pipeline typed into an open shell creates separate process events
+  without the pipe, so this rule does not see it.
+references:
+  - https://attack.mitre.org/techniques/T1059/004/
+  - https://attack.mitre.org/techniques/T1105/
+author: detbench
+tags:
+  - attack.execution
+  - attack.t1059.004
+  - attack.command-and-control
+  - attack.t1105
+logsource:
+  product: linux
+  category: process_creation
+detection:
+  selection_download:
+    CommandLine|re: '\b(curl|wget)\b.*\b(https?|ftp)://'
+  selection_pipe_to_shell:
+    CommandLine|re: '\|\s*(sudo\s+(-\S+\s+)*)?(\S*/)?(ba|da|z|k|a)?sh(\s|$|[;&|)"])'
+  selection_process_substitution:
+    CommandLine|re: '\b(ba|z|k)?sh\s+(-\S+\s+)*<\(\s*(curl|wget)\b'
+  selection_command_substitution:
+    CommandLine|re: '(\b(ba|da|z|k|a)?sh\s+-c|\beval)\s+["'']?\$\(\s*(curl|wget)\b'
+  condition: selection_download and (selection_pipe_to_shell or 1 of selection_*_substitution)
+falsepositives:
+  - Developer tools that install with a documented one-line script
+level: high

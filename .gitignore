@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.detbench/
+.env
+*.qcow2
+*.img
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
