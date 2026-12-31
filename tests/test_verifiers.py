@@ -6,9 +6,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import FakeHttp
 
-from detbench.errors import ConfigError, RuleError, VerifierError
-from detbench.models import TelemetryConfig
-from detbench.telemetry import (
+from burnbox.errors import ConfigError, RuleError, VerifierError
+from burnbox.models import TelemetryConfig
+from burnbox.telemetry import (
     LogScaleVerifier,
     QueryWindow,
     RuleSource,

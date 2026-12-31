@@ -5,7 +5,7 @@ description: PowerShell starts with a base64 command, or decodes base64 inline a
 references:
   - https://attack.mitre.org/techniques/T1059/001/
   - https://attack.mitre.org/techniques/T1027/010/
-author: detbench
+author: burnbox
 tags:
   - attack.execution
   - attack.t1059.001

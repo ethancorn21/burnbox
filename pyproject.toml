@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "detbench"
+name = "burnbox"
 version = "0.1.0"
 description = "Detection Engineering Workbench for AI Agents: local labs, TP/FP/evasion test suites, and an MCP server"
 readme = "README.md"
@@ -23,10 +23,10 @@ dependencies = [
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
-detbench = "detbench.cli:main"
+burnbox = "burnbox.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/detbench"]
+packages = ["src/burnbox"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,6 +1,6 @@
 .venv/
 __pycache__/
-.detbench/
+.burnbox/
 .env
 *.qcow2
 *.img

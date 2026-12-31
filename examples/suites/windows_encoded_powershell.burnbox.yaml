@@ -1,0 +1,32 @@
+name: windows-encoded-powershell
+description: Encoded PowerShell starts, everyday PowerShell use, and flag rewrites. The payload prints one harmless line.
+profile: local-mock-windows
+rule_path: ../rules/windows_encoded_powershell.yml
+true_positives:
+  - name: EncodedCommand in full
+    command: powershell.exe -NoProfile -EncodedCommand VwByAGkAdABlAC0ASABvAHMAdAAgAGIAdQByAG4AYgBvAHgALQBsAGEAYgA=
+    tags: [attack.t1059.001]
+  - name: short enc flag with a hidden window
+    command: powershell -nop -w hidden -enc VwByAGkAdABlAC0ASABvAHMAdAAgAGIAdQByAG4AYgBvAHgALQBsAGEAYgA=
+    tags: [attack.t1059.001]
+false_positives:
+  - name: signed script with execution policy
+    command: powershell.exe -ExecutionPolicy RemoteSigned -File C:\Scripts\inventory.ps1
+  - name: plain command
+    command: powershell.exe -NoProfile -Command "Get-Service | Out-Null"
+  - name: encoding parameter
+    command: powershell.exe -Command "Get-Content C:\Windows\win.ini -Encoding utf8 | Out-Null"
+  - name: base64 without execution
+    command: certutil.exe -encode C:\Windows\win.ini C:\Windows\Temp\burnbox-win.b64
+evasion_mutations:
+  - name: one letter flag
+    command: powershell.exe -e VwByAGkAdABlAC0ASABvAHMAdAAgAGIAdQByAG4AYgBvAHgALQBsAGEAYgA=
+  - name: slash and mixed case
+    command: PoWeRsHeLl.ExE /eNcOdEdCoMmAnD VwByAGkAdABlAC0ASABvAHMAdAAgAGIAdQByAG4AYgBvAHgALQBsAGEAYgA=
+  - name: caret escapes
+    command: p^owers^hell.exe -e^nc VwByAGkAdABlAC0ASABvAHMAdAAgAGIAdQByAG4AYgBvAHgALQBsAGEAYgA=
+  - name: inline decode
+    command: powershell.exe -Command "iex ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('VwByAGkAdABlAC0ASABvAHMAdAAgAGIAdQByAG4AYgBvAHgALQBsAGEAYgA=')))"
+  - name: renamed binary
+    description: Caught only when the sensor reports OriginalFileName, as Sysmon does. Simulated events lack it.
+    command: copy /y C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe C:\Users\Public\notes.exe & C:\Users\Public\notes.exe -enc VwByAGkAdABlAC0ASABvAHMAdAAgAGIAdQByAG4AYgBvAHgALQBsAGEAYgA=

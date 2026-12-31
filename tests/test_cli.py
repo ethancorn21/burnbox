@@ -8,12 +8,12 @@ import yaml
 from conftest import REPO
 from typer.testing import CliRunner
 
-from detbench.cli import app
-from detbench.config import load_config
-from detbench.envfile import ENV_EXAMPLE, parse_env
-from detbench.errors import ConfigError
+from burnbox.cli import app
+from burnbox.config import load_config
+from burnbox.envfile import ENV_EXAMPLE, parse_env
+from burnbox.errors import ConfigError
 
-SUITE = str(REPO / "examples" / "suites" / "linux_curl_pipe_sh.detbench.yaml")
+SUITE = str(REPO / "examples" / "suites" / "linux_curl_pipe_sh.burnbox.yaml")
 FAILING = """
 name: failing
 rule_inline:
@@ -37,20 +37,20 @@ def invoke(*arguments: str, stdin: str | None = None, code: int = 0):
 def test_init_with_flags_writes_a_config_that_loads(tmp_path):
     result = invoke(
         *("init", "--os", "windows", "--driver", "hyperv", "--sensor", "crowdstrike-falcon"),
-        *("--telemetry", "logscale", "--profile-name", "work", "--output", "conf/detbench.yaml"),
+        *("--telemetry", "logscale", "--profile-name", "work", "--output", "conf/burnbox.yaml"),
     )
     assert "Sensor downloads" in result.output
-    loaded = load_config(tmp_path / "conf" / "detbench.yaml")
+    loaded = load_config(tmp_path / "conf" / "burnbox.yaml")
     profile = loaded.profile()
     assert (profile.name, profile.driver.value, profile.sensor.kind.value) == ("work", "hyperv", "crowdstrike-falcon")
-    assert profile.sensor.grouping_tag == "detbench-ephemeral"
+    assert profile.sensor.grouping_tag == "burnbox-ephemeral"
     assert (tmp_path / "conf" / ".env.example").read_text() == ENV_EXAMPLE
 
 
 def test_init_asks_for_missing_answers(tmp_path):
     result = invoke("init", "--driver", "docker", stdin="beos\nlinux\nlocal-telemetry\nlocal-sigma\nmine\n")
     assert "Pick one of: linux, windows" in result.output
-    data = yaml.safe_load((tmp_path / "detbench.yaml").read_text())
+    data = yaml.safe_load((tmp_path / "burnbox.yaml").read_text())
     assert data["default_profile"] == "mine"
     assert data["profiles"]["mine"]["driver"] == "docker"
 
@@ -58,7 +58,7 @@ def test_init_asks_for_missing_answers(tmp_path):
 def test_init_adds_profiles_and_protects_existing_ones(tmp_path):
     invoke("init", "--defaults", "--profile-name", "one")
     invoke("init", "--defaults", "--profile-name", "two", "--driver", "qemu")
-    assert set(yaml.safe_load((tmp_path / "detbench.yaml").read_text())["profiles"]) == {"one", "two"}
+    assert set(yaml.safe_load((tmp_path / "burnbox.yaml").read_text())["profiles"]) == {"one", "two"}
     assert "already has a profile" in invoke("init", "--defaults", "--profile-name", "one", code=2).output
     invoke("init", "--defaults", "--profile-name", "one", "--force")
 
@@ -104,7 +104,7 @@ def test_nuke_all():
 @pytest.mark.skipif(sys.platform == "win32", reason="runs a POSIX shell")
 def test_exec_returns_the_exit_code(tmp_path):
     profiles = {"real": {"driver_options": {"mode": "execute"}}}
-    (tmp_path / "detbench.yaml").write_text(yaml.safe_dump({"default_profile": "real", "profiles": profiles}))
+    (tmp_path / "burnbox.yaml").write_text(yaml.safe_dump({"default_profile": "real", "profiles": profiles}))
     lab_id = json.loads(invoke("up", "--json").output)["lab_id"]
     result = invoke("exec", lab_id, "echo visible; exit 7", code=7)
     assert "visible" in result.output
@@ -147,13 +147,13 @@ def test_unknown_profile_lists_the_choices():
 
 
 def test_config_errors_name_the_field(tmp_path):
-    (tmp_path / "detbench.yaml").write_text("profiles: {a: {os: beos}}\n")
+    (tmp_path / "burnbox.yaml").write_text("profiles: {a: {os: beos}}\n")
     assert "profiles.a.os" in invoke("status", code=2).output
     assert "cannot read" in invoke("--config", "none.yaml", "status", code=2).output
 
 
 def test_example_config_is_valid():
-    loaded = load_config(REPO / "examples" / "detbench.example.yaml")
+    loaded = load_config(REPO / "examples" / "burnbox.example.yaml")
     assert {"linux-docker", "windows-hyperv-falcon", "local-mock"} <= set(loaded.config.profiles)
 
 

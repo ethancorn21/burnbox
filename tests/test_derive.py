@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import pytest
 
-from detbench.derive import Origin, derive_events, resolve_shell
-from detbench.errors import DetbenchError
-from detbench.models import OSKind, utcnow
+from burnbox.derive import Origin, derive_events, resolve_shell
+from burnbox.errors import BurnboxError
+from burnbox.models import OSKind, utcnow
 
 
 def derive(command: str, shell: str = "sh", os_kind: OSKind = OSKind.linux, side_effects: bool = False):
@@ -14,7 +14,7 @@ def derive(command: str, shell: str = "sh", os_kind: OSKind = OSKind.linux, side
 
 def commands(command: str, shell: str = "sh", os_kind: OSKind = OSKind.linux) -> list[str]:
     events = derive(command, shell, os_kind)
-    return [event.command_line for event in events if event.raw["detbench"]["role"] == "command"]
+    return [event.command_line for event in events if event.raw["burnbox"]["role"] == "command"]
 
 
 @pytest.mark.parametrize(
@@ -48,7 +48,7 @@ def test_linux_commands(command, expected):
 def test_wrapper_comes_first_and_children_point_to_it():
     wrapper, child = derive("id")
     assert (wrapper.image, wrapper.command_line) == ("/usr/bin/sh", "sh -c id")
-    assert wrapper.raw["detbench"]["role"] == "shell-wrapper"
+    assert wrapper.raw["burnbox"]["role"] == "shell-wrapper"
     assert (child.image, child.parent_image) == ("/usr/bin/id", "/usr/bin/sh")
 
 
@@ -109,5 +109,5 @@ def test_deep_nesting_stops():
 def test_shell_choice():
     assert resolve_shell(OSKind.linux, None) == "sh"
     assert resolve_shell(OSKind.windows, None) == "cmd"
-    with pytest.raises(DetbenchError, match="not available on linux"):
+    with pytest.raises(BurnboxError, match="not available on linux"):
         resolve_shell(OSKind.linux, "powershell")

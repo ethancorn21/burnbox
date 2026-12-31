@@ -1,6 +1,6 @@
 ---
 name: detection-engineering-workbench
-description: Write, test and harden a detection rule in a disposable lab with detbench. Use when asked to create or tune a Sigma or LogScale detection, test a rule for true and false positives, check a rule against evasions, or reproduce an attack technique to see its telemetry.
+description: Write, test and harden a detection rule in a disposable lab with burnbox. Use when asked to create or tune a Sigma or LogScale detection, test a rule for true and false positives, check a rule against evasions, or reproduce an attack technique to see its telemetry.
 ---
 
 # Detection engineering workbench
@@ -8,7 +8,7 @@ description: Write, test and harden a detection rule in a disposable lab with de
 You write a rule, prove it against real or simulated activity, attack it with mutations, and report what it does and does
 not catch. Every claim in your report must come from a `lab_verify` result.
 
-Use the MCP tools below. Without MCP, run the same steps with the CLI: `detbench verify`, `up`, `exec`, `telemetry`,
+Use the MCP tools below. Without MCP, run the same steps with the CLI: `burnbox verify`, `up`, `exec`, `telemetry`,
 `revert`, `nuke`, each with `--json` where offered.
 
 ## The loop
@@ -48,7 +48,7 @@ Do not delete a mutation because the rule misses it. A known gap is a result.
 ## Read the results honestly
 
 - `simulated: true` means that nothing ran. Say so in the report.
-- `raw.detbench.source: derived-from-command` means that the event comes from reading the command line, not from a sensor.
+- `raw.burnbox.source: derived-from-command` means that the event comes from reading the command line, not from a sensor.
 - A warning about a missing program means that the attack did not really happen. Use an image that has the program.
 - A warning that no event fits the logsource means that the case did not test the rule.
 - Do not weaken a test to make a rule pass. If a test is wrong, say why you changed it.

@@ -8,7 +8,7 @@ description: >-
 references:
   - https://attack.mitre.org/techniques/T1059/004/
   - https://attack.mitre.org/techniques/T1105/
-author: detbench
+author: burnbox
 tags:
   - attack.execution
   - attack.t1059.004

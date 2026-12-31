@@ -4,9 +4,9 @@ import base64
 
 import pytest
 
-from detbench.errors import ConfigError, RuleError
-from detbench.models import OSKind, TelemetryEvent
-from detbench.telemetry import QueryWindow, RuleSource, SigmaRule, SigmaVerifier
+from burnbox.errors import ConfigError, RuleError
+from burnbox.models import OSKind, TelemetryEvent
+from burnbox.telemetry import QueryWindow, RuleSource, SigmaRule, SigmaVerifier
 
 
 def event(**fields) -> TelemetryEvent:
@@ -162,7 +162,7 @@ def test_raw_fields_are_found_without_regard_to_case():
 
 
 def test_keywords_ignore_harness_data():
-    target = event(raw={"detbench": {"stdout": "secretword"}, "Note": "visible"})
+    target = event(raw={"burnbox": {"stdout": "secretword"}, "Note": "visible"})
     assert not matches(["secretword"], target=target)
     assert matches(["visible"], target=target)
 

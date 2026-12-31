@@ -9,17 +9,17 @@ from pathlib import Path
 
 import pytest
 
-from detbench.drivers import DockerDriver, HyperVDriver, LimaDriver, LocalMockDriver, QemuDriver
-from detbench.drivers.base import resource_name
-from detbench.drivers.qemu import talk_to_monitor
-from detbench.errors import DetbenchError, DriverError
-from detbench.models import LabInstance, LabProfile, LabStatus
-from detbench.procs import CommandResult, run_command
-from detbench.sensors import build_sensor
-from detbench.winguest import RESULT_MARKER, parse_case, ps_quote
+from burnbox.drivers import DockerDriver, HyperVDriver, LimaDriver, LocalMockDriver, QemuDriver
+from burnbox.drivers.base import resource_name
+from burnbox.drivers.qemu import talk_to_monitor
+from burnbox.errors import BurnboxError, DriverError
+from burnbox.models import LabInstance, LabProfile, LabStatus
+from burnbox.procs import CommandResult, run_command
+from burnbox.sensors import build_sensor
+from burnbox.winguest import RESULT_MARKER, parse_case, ps_quote
 
 LAB_ID = "lab-0123456789"
-VM_ENV = {"DETBENCH_VM_USER": "admin", "DETBENCH_VM_PASSWORD": "guest-password"}
+VM_ENV = {"BURNBOX_VM_USER": "admin", "BURNBOX_VM_PASSWORD": "guest-password"}
 
 
 def make_lab(**profile) -> LabInstance:
@@ -57,8 +57,8 @@ class TestDocker:
     def test_up_labels_the_container_and_hides_env_values(self, driver, runner, lab):
         driver.up(lab)
         call = runner.find("docker run")
-        assert "--label detbench.managed=true" in call.line
-        assert f"--label detbench.lab_id={LAB_ID}" in call.line
+        assert "--label burnbox.managed=true" in call.line
+        assert f"--label burnbox.lab_id={LAB_ID}" in call.line
         assert "--label team=de" in call.line
         assert "debian:bookworm-slim" in call.argv
         assert "-e TOKEN" in call.line
@@ -72,8 +72,8 @@ class TestDocker:
         assert "--privileged" not in call.argv
 
     def test_user_labels_cannot_replace_the_managed_labels(self, driver, runner):
-        driver.up(make_lab(driver="docker", labels={"detbench.managed": "false"}))
-        assert "detbench.managed=false" not in runner.find("docker run").line
+        driver.up(make_lab(driver="docker", labels={"burnbox.managed": "false"}))
+        assert "burnbox.managed=false" not in runner.find("docker run").line
 
     def test_a_container_that_stops_at_once_is_an_error(self, driver, runner, lab):
         runner.on("docker inspect", CommandResult(0, "false\n")).on("docker logs", CommandResult(0, "bad entry"))
@@ -88,7 +88,7 @@ class TestDocker:
         assert result.exit_code == 3
         assert not result.simulated
         assert [event.command_line for event in result.events[:3]] == ["sh -c id | sort", "id", "sort"]
-        harness = result.events[0].raw["detbench"]
+        harness = result.events[0].raw["burnbox"]
         assert harness["source"] == "derived-from-command"
         assert (harness["exit_code"], harness["stdout"], harness["stderr"]) == (3, "uid=0", "warn")
         assert {event.correlation_id for event in result.events} == {"case-x"}
@@ -99,7 +99,7 @@ class TestDocker:
         line = '{"event_type":"file_event","TargetFilename":"/etc/cron.d/x","Image":"/bin/tee"}\nnot json\n'
         runner.on("wc -l", CommandResult(0, "7\n")).on("tail -n +8", CommandResult(0, line))
         result = driver.exec(lab, "id", None, sensor_for(lab))
-        observed = [event for event in result.events if event.raw["detbench"]["source"] == "sensor"]
+        observed = [event for event in result.events if event.raw["burnbox"]["source"] == "sensor"]
         assert observed[0].target_filename == "/etc/cron.d/x"
         assert observed[0].image == "/bin/tee"
         assert observed[1].event_type == "unparsed"
@@ -140,16 +140,16 @@ class TestDocker:
     def test_snapshot_revert_and_nuke(self, driver, runner, lab):
         driver.up(lab)
         driver.snapshot(lab, "clean")
-        image = f"detbench-snapshot:{LAB_ID}-clean"
-        assert f"docker commit detbench-{LAB_ID} {image}" in runner.lines()
+        image = f"burnbox-snapshot:{LAB_ID}-clean"
+        assert f"docker commit burnbox-{LAB_ID} {image}" in runner.lines()
         runner.calls.clear()
         driver.revert(lab, "clean")
-        assert runner.lines()[0] == f"docker rm -f -v detbench-{LAB_ID}"
+        assert runner.lines()[0] == f"docker rm -f -v burnbox-{LAB_ID}"
         assert image in runner.lines()[1]
-        assert "detbench.managed=true" in runner.lines()[1]
+        assert "burnbox.managed=true" in runner.lines()[1]
         runner.calls.clear()
         driver.nuke(lab)
-        assert runner.lines() == [f"docker rm -f -v detbench-{LAB_ID}", f"docker rmi -f {image}"]
+        assert runner.lines() == [f"docker rm -f -v burnbox-{LAB_ID}", f"docker rmi -f {image}"]
 
     def test_nuke_accepts_a_container_that_is_gone(self, driver, runner, lab):
         runner.on("docker rm", CommandResult(1, "", "Error: No such container: x"))
@@ -202,7 +202,7 @@ class TestHyperV:
         driver.up(lab)
         script = runner.calls[0].stdin
         assert script.index("Checkpoint-VM") < script.index("Start-VM")
-        assert f"'detbench-{LAB_ID}-origin'" in script
+        assert f"'burnbox-{LAB_ID}-origin'" in script
         assert "('Lab ''VM''')" in script
 
     def test_password_travels_only_in_the_environment(self, driver, runner, lab):
@@ -210,7 +210,7 @@ class TestHyperV:
         for call in runner.calls:
             assert "guest-password" not in call.line
             assert "guest-password" not in (call.stdin or "")
-            assert call.env["DETBENCH_VM_PASSWORD"] == "guest-password"
+            assert call.env["BURNBOX_VM_PASSWORD"] == "guest-password"
 
     def test_no_encoded_command_on_the_host(self, driver, runner, lab):
         driver.up(lab)
@@ -218,7 +218,7 @@ class TestHyperV:
 
     def test_up_needs_a_login(self, tmp_path, runner, lab):
         driver = make_driver(HyperVDriver, tmp_path, runner)
-        with pytest.raises(DriverError, match="DETBENCH_VM_USER and DETBENCH_VM_PASSWORD"):
+        with pytest.raises(DriverError, match="BURNBOX_VM_USER and BURNBOX_VM_PASSWORD"):
             driver.up(lab)
         assert runner.calls == []
 
@@ -234,12 +234,12 @@ class TestHyperV:
     def test_revert_and_nuke(self, driver, runner, lab):
         driver.snapshot(lab, "clean")
         driver.revert(lab, "clean")
-        assert f"'detbench-{LAB_ID}-clean'" in runner.find("Restore-VMSnapshot").stdin
+        assert f"'burnbox-{LAB_ID}-clean'" in runner.find("Restore-VMSnapshot").stdin
         runner.calls.clear()
         driver.nuke(lab)
         script = runner.calls[0].stdin
         assert script.index("if ($origin)") < script.index("Stop-VM") < script.index("Restore-VMSnapshot")
-        assert f"'detbench-{LAB_ID}-*'" in script
+        assert f"'burnbox-{LAB_ID}-*'" in script
 
     def test_the_origin_checkpoint_is_reserved(self, driver, lab):
         with pytest.raises(DriverError, match="reserved"):
@@ -373,7 +373,7 @@ class TestLima:
         return make_driver(LimaDriver, tmp_path, runner)
 
     def test_lifecycle(self, driver, runner, lab):
-        name = f"detbench-{LAB_ID}"
+        name = f"burnbox-{LAB_ID}"
         driver.up(lab)
         driver.run_case(lab, "id; ls", "bash", 5)
         driver.run_script(lab, "id")
@@ -411,7 +411,7 @@ class TestLocalMock:
         assert runner.calls == []
         assert result.simulated
         assert any(event.event_type == "network_connection" for event in result.events)
-        assert {event.raw["detbench"]["source"] for event in result.events} == {"simulated"}
+        assert {event.raw["burnbox"]["source"] for event in result.events} == {"simulated"}
 
     def test_windows_simulation_works_on_any_host(self, tmp_path, runner):
         driver, lab = self.driver(tmp_path, runner), make_lab(os="windows")
@@ -466,7 +466,7 @@ class TestLocalMock:
     def test_exec_needs_a_running_lab(self, tmp_path):
         lab = make_lab()
         lab.status = LabStatus.error
-        with pytest.raises(DetbenchError, match="not running"):
+        with pytest.raises(BurnboxError, match="not running"):
             self.driver(tmp_path).exec(lab, "id", None, sensor_for(lab))
 
 

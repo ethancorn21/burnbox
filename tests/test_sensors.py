@@ -6,15 +6,15 @@ import pytest
 from conftest import FAKE_AID, FAKE_CID, FakeHttp
 from pydantic import ValidationError
 
-from detbench.errors import SensorError
-from detbench.falcon import FalconClient
-from detbench.models import LabInstance, LabProfile, OSKind, SensorConfig
-from detbench.normalize import parse_sysmon_xml
-from detbench.procs import CommandResult
-from detbench.sensors import build_sensor
+from burnbox.errors import SensorError
+from burnbox.falcon import FalconClient
+from burnbox.models import LabInstance, LabProfile, OSKind, SensorConfig
+from burnbox.normalize import parse_sysmon_xml
+from burnbox.procs import CommandResult
+from burnbox.sensors import build_sensor
 
 API_ENV = {"FALCON_CLIENT_ID": "client-id", "FALCON_CLIENT_SECRET": "client-secret"}
-TAG = "FalconGroupingTags/detbench-ephemeral"
+TAG = "FalconGroupingTags/burnbox-ephemeral"
 
 
 def make_sensor(kind: str, os_kind: str = "linux", env=None, http=None, base_dir=None, **config):
@@ -25,7 +25,7 @@ def make_sensor(kind: str, os_kind: str = "linux", env=None, http=None, base_dir
 
 
 def falcon_lab(aid: str | None = FAKE_AID, installed: bool = True) -> LabInstance:
-    metadata = {"hostname": "detbench-host", "sensor_installed_by_detbench": installed}
+    metadata = {"hostname": "burnbox-host", "sensor_installed_by_burnbox": installed}
     return LabInstance(
         lab_id="lab-0123456789", profile_name="p", driver="qemu", os="linux", sensor_host_id=aid, metadata=metadata
     )
@@ -44,8 +44,8 @@ class TestFalcon:
         script = make_sensor(
             "crowdstrike-falcon", env={"FALCON_CID": FAKE_CID}, installer_path="falcon.deb"
         ).render_bootstrap()
-        assert f"falconctl -s -f --cid={FAKE_CID} --tags=detbench-ephemeral" in script
-        assert "installer=/tmp/detbench-sensor.deb" in script
+        assert f"falconctl -s -f --cid={FAKE_CID} --tags=burnbox-ephemeral" in script
+        assert "installer=/tmp/burnbox-sensor.deb" in script
         assert 'dpkg -i "$installer"' in script
         assert "systemctl start falcon-sensor" in script
 
@@ -58,7 +58,7 @@ class TestFalcon:
             grouping_tag="lab/a,lab/b",
         ).render_bootstrap()
         assert f'/install /quiet /norestart CID={FAKE_CID} GROUPING_TAGS="lab/a,lab/b"' in script
-        assert r"C:\Windows\Temp\detbench-sensor.exe" in script
+        assert r"C:\Windows\Temp\burnbox-sensor.exe" in script
 
     @pytest.mark.parametrize("tag", ["", "   ", "a b", "x;reboot", '"', "a,,b"])
     def test_bad_grouping_tags_are_refused(self, tag):
@@ -66,7 +66,7 @@ class TestFalcon:
             SensorConfig(kind="crowdstrike-falcon", grouping_tag=tag)
 
     def test_grouping_tag_default(self):
-        assert SensorConfig(kind="crowdstrike-falcon").grouping_tag == "detbench-ephemeral"
+        assert SensorConfig(kind="crowdstrike-falcon").grouping_tag == "burnbox-ephemeral"
 
     def test_a_tag_that_was_emptied_later_is_refused(self):
         sensor = make_sensor("crowdstrike-falcon", env={"FALCON_CID": FAKE_CID}, installer_path="a.deb")
@@ -98,7 +98,7 @@ class TestFalcon:
         for part in (
             "Sensor downloads",
             "FALCON_CID",
-            "detbench-ephemeral",
+            "burnbox-ephemeral",
             "WindowsSensor.exe",
             "Hosts read and write",
         ):
@@ -126,7 +126,7 @@ class TestFalcon:
         result = make_sensor("crowdstrike-falcon", env=API_ENV, http=http).cleanup_on_nuke(falcon_lab(aid=None))
         assert result.ok
         query = next(request["url"] for request in http.requests if "queries" in request["url"])
-        assert "detbench-host" in query and "detbench-ephemeral" in query
+        assert "burnbox-host" in query and "burnbox-ephemeral" in query
 
     def test_nuke_hides_nothing_when_several_hosts_match(self):
         http = falcon_http().on("GET", "/devices/queries/devices/v1", 200, '{"resources":["a","b"]}')

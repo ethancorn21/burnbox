@@ -6,12 +6,12 @@ import sys
 import pytest
 from conftest import FAKE_AID, FAKE_CID, REPO, FakeRunner
 
-from detbench.errors import ConfigError, DriverError, RuleError, SensorError, StateError
-from detbench.models import LabInstance, LabProfile, LabStatus, SensorConfig, TelemetryConfig, TelemetryEvent
-from detbench.procs import CommandResult
-from detbench.state import StateStore, new_lab_id
+from burnbox.errors import ConfigError, DriverError, RuleError, SensorError, StateError
+from burnbox.models import LabInstance, LabProfile, LabStatus, SensorConfig, TelemetryConfig, TelemetryEvent
+from burnbox.procs import CommandResult
+from burnbox.state import StateStore, new_lab_id
 
-VM_ENV = {"DETBENCH_VM_USER": "admin", "DETBENCH_VM_PASSWORD": "guest-password"}
+VM_ENV = {"BURNBOX_VM_USER": "admin", "BURNBOX_VM_PASSWORD": "guest-password"}
 
 SUITE = """
 name: demo
@@ -122,7 +122,7 @@ class TestRunner:
         def interrupt(*args, **kwargs):
             raise KeyboardInterrupt
 
-        monkeypatch.setattr("detbench.manager.LabManager.exec", interrupt)
+        monkeypatch.setattr("burnbox.manager.LabManager.exec", interrupt)
         with pytest.raises(KeyboardInterrupt):
             workbench.verify(suite_yaml=SUITE)
         assert workbench.status() == []
@@ -130,7 +130,7 @@ class TestRunner:
     def test_a_match_on_the_harness_shell_alone_is_flagged(self, make_workbench):
         text = SUITE.replace("{Image|endswith: /curl}", "{CommandLine|contains: 'sh -c curl'}")
         report = make_workbench().verify(suite_yaml=text)
-        assert "matched only the shell that detbench uses" in report.cases[0].warnings[0]
+        assert "matched only the shell that burnbox uses" in report.cases[0].warnings[0]
 
     @pytest.mark.skipif(sys.platform == "win32", reason="runs a POSIX shell")
     def test_real_commands_end_to_end(self, make_workbench, execute_profile):
@@ -166,7 +166,7 @@ false_positives: [{name: other, command: ls /}]
     [("linux_curl_pipe_sh", "download first and run later"), ("windows_encoded_powershell", "renamed binary")],
 )
 def test_example_suites(make_workbench, suite, gap):
-    report = make_workbench().verify(REPO / "examples" / "suites" / f"{suite}.detbench.yaml")
+    report = make_workbench().verify(REPO / "examples" / "suites" / f"{suite}.burnbox.yaml")
     assert report.verdict == "pass-with-evasion-gaps"
     assert [case.name for case in report.cases if not case.passed] == [gap]
     assert [case.warnings for case in report.cases if case.warnings] == []
@@ -231,7 +231,7 @@ class TestSensorInstall:
         workbench = make_workbench(self.falcon(tmp_path), env={"FALCON_CID": FAKE_CID}, runner=fake)
         lab = workbench.up("falcon")
         assert lab.sensor_host_id == FAKE_AID
-        assert lab.metadata["sensor_installed_by_detbench"]
+        assert lab.metadata["sensor_installed_by_burnbox"]
         assert any(line.startswith("limactl copy") for line in fake.lines())
         assert not any(FAKE_CID in line for line in fake.lines())
         assert FAKE_CID not in workbench.store.state_file.read_text()
@@ -243,7 +243,7 @@ class TestSensorInstall:
         fake = self.runner([CommandResult(0, f'aid="{FAKE_AID}".')])
         workbench = make_workbench(self.falcon(tmp_path), runner=fake)
         lab = workbench.up("falcon")
-        assert "sensor_installed_by_detbench" not in lab.metadata
+        assert "sensor_installed_by_burnbox" not in lab.metadata
         assert not any("limactl copy" in line for line in fake.lines())
         assert workbench.nuke(lab.lab_id).cleanup_ok
 

@@ -7,11 +7,11 @@ from typing import Any
 
 import pytest
 
-from detbench.config import BUILTIN_PROFILES, LoadedConfig
-from detbench.httpclient import HttpResponse
-from detbench.models import LabProfile, WorkbenchConfig
-from detbench.procs import CommandResult, ToolMissingError, run_command
-from detbench.workbench import Workbench
+from burnbox.config import BUILTIN_PROFILES, LoadedConfig
+from burnbox.httpclient import HttpResponse
+from burnbox.models import LabProfile, WorkbenchConfig
+from burnbox.procs import CommandResult, ToolMissingError, run_command
+from burnbox.workbench import Workbench
 
 REPO = Path(__file__).resolve().parent.parent
 FAKE_CID = "0123456789ABCDEF0123456789ABCDEF-01"
@@ -82,7 +82,7 @@ class FakeHttp:
 def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("FALCON_CID", "FALCON_CLIENT_ID", "FALCON_CLIENT_SECRET", "FALCON_BASE_URL"):
         monkeypatch.delenv(name, raising=False)
-    for name in ("LOGSCALE_URL", "LOGSCALE_TOKEN", "LOGSCALE_REPO", "DETBENCH_CONFIG", "DETBENCH_STATE_DIR"):
+    for name in ("LOGSCALE_URL", "LOGSCALE_TOKEN", "LOGSCALE_REPO", "BURNBOX_CONFIG", "BURNBOX_STATE_DIR"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("COLUMNS", "240")
 
@@ -102,7 +102,7 @@ def make_workbench(tmp_path: Path):
     def build(*profiles: LabProfile, env=None, runner=run_command, transport=None) -> Workbench:
         named = {profile.name: profile for profile in profiles}
         config = WorkbenchConfig(profiles={**BUILTIN_PROFILES, **named})
-        loaded = LoadedConfig(config, tmp_path, tmp_path / ".detbench")
+        loaded = LoadedConfig(config, tmp_path, tmp_path / ".burnbox")
         return Workbench(loaded, env or {}, runner, transport or FakeHttp(), sleep=lambda seconds: None)
 
     return build

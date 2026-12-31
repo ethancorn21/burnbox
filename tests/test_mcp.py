@@ -9,7 +9,7 @@ import pytest
 from conftest import REPO
 from mcp import Client, StdioServerParameters
 
-from detbench.mcp_server import DESCRIPTIONS, LabTools, build_server
+from burnbox.mcp_server import DESCRIPTIONS, LabTools, build_server
 
 TOOLS = {
     "lab_doctor",
@@ -22,7 +22,7 @@ TOOLS = {
     "lab_revert",
     "lab_nuke",
 }
-SUITE = str(REPO / "examples" / "suites" / "linux_curl_pipe_sh.detbench.yaml")
+SUITE = str(REPO / "examples" / "suites" / "linux_curl_pipe_sh.burnbox.yaml")
 
 
 @pytest.fixture
@@ -64,7 +64,7 @@ def test_errors_are_data(tools):
     result = tools.lab_exec("lab-0123456789", "id")
     assert result["ok"] is False
     assert "no active lab" in result["error"]
-    assert "detbench status" in result["hint"]
+    assert "burnbox status" in result["hint"]
     assert not tools.lab_verify()["ok"]
 
 
@@ -80,9 +80,9 @@ def test_server_lists_the_tools_with_descriptions(make_workbench):
 
 
 def test_stdio_server_end_to_end(tmp_path):
-    environment = {**os.environ, "DETBENCH_STATE_DIR": str(tmp_path / "state")}
+    environment = {**os.environ, "BURNBOX_STATE_DIR": str(tmp_path / "state")}
     parameters = StdioServerParameters(
-        command=sys.executable, args=["-m", "detbench", "mcp"], env=environment, cwd=str(tmp_path)
+        command=sys.executable, args=["-m", "burnbox", "mcp"], env=environment, cwd=str(tmp_path)
     )
 
     async def check():
