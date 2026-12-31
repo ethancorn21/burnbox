@@ -3,12 +3,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from burnbox.config import dump_config, read_text, validate
 from burnbox.envfile import ENV_EXAMPLE
 from burnbox.errors import ConfigError
 from burnbox.models import (
     DriverKind,
+    IngestFormat,
     LabProfile,
     OSKind,
     SensorConfig,
@@ -51,7 +53,39 @@ DRIVER_STEPS = {
         "Nothing to install. Commands are parsed into telemetry events and never run.",
         "Set driver_options.mode to execute only for harmless commands: they run on this machine as your user.",
     ],
+    DriverKind.http_ingest: [
+        "Nothing to install. burnbox builds synthetic JSON events and posts them to a SIEM test connector.",
+    ],
 }
+
+INGEST_FORMATS = {
+    TelemetryKind.local_sigma: IngestFormat.logscale_hec,
+    TelemetryKind.logscale: IngestFormat.logscale_hec,
+    TelemetryKind.splunk: IngestFormat.splunk_hec,
+    TelemetryKind.sentinel: IngestFormat.sentinel_dcr,
+}
+
+CONNECTOR_STEPS = {
+    IngestFormat.logscale_hec: (
+        "LogScale: create a test repository with its own ingest token and a JSON parser. Set BURNBOX_INGEST_URL to "
+        "https://<host>/api/v1/ingest/hec and BURNBOX_INGEST_TOKEN to that token. In Next-Gen SIEM, create an HEC data "
+        "connector for tests and copy its URL and key."
+    ),
+    IngestFormat.splunk_hec: (
+        "Splunk: create an HTTP Event Collector token that may write only to a test index. Set BURNBOX_INGEST_URL to "
+        "https://<host>:8088/services/collector/event and BURNBOX_INGEST_TOKEN to that token."
+    ),
+    IngestFormat.sentinel_dcr: (
+        "Sentinel: create a custom table such as BurnboxTest_CL with a data collection rule. SigninLogs and AuditLogs "
+        "do not accept this API. Set BURNBOX_INGEST_URL to https://<endpoint>/dataCollectionRules/<dcr-id>/streams/"
+        "<stream>?api-version=2023-01-01 and BURNBOX_INGEST_TOKEN to an Entra access token for "
+        "https://monitor.azure.com. The token expires after about an hour."
+    ),
+}
+ISOLATION_STEP = (
+    "Keep test events away from the SOC: use a dedicated test connector and index, tell the SOC before you send, and "
+    "leave events with burnbox_test=true out of production alerts and automated response."
+)
 
 TELEMETRY_STEPS = {
     TelemetryKind.local_sigma: ["Rules run locally as Sigma. No SIEM needed."],
@@ -81,6 +115,24 @@ class SetupResult:
     steps: list[str] = field(default_factory=list)
 
 
+def _ingest_options(choices: SetupChoices) -> dict[str, Any]:
+    if choices.driver is not DriverKind.http_ingest:
+        return {}
+    dry_run = choices.telemetry is TelemetryKind.local_sigma
+    return {"format": INGEST_FORMATS[choices.telemetry].value, "dry_run": dry_run}
+
+
+def _ingest_steps(choices: SetupChoices) -> list[str]:
+    if choices.telemetry is not TelemetryKind.local_sigma:
+        return [CONNECTOR_STEPS[INGEST_FORMATS[choices.telemetry]], ISOLATION_STEP]
+    return [
+        "This profile has dry_run: true, so nothing leaves this machine. To send events, set it to false, set "
+        "driver_options.format, and follow the steps for your SIEM.",
+        *CONNECTOR_STEPS.values(),
+        ISOLATION_STEP,
+    ]
+
+
 def build_profile(choices: SetupChoices) -> LabProfile:
     endpoint_env, token_env = TOKEN_ENVS[choices.telemetry]
     sensor = SensorConfig(kind=choices.sensor, installer_path=INSTALLERS.get((choices.sensor, choices.os)))
@@ -95,6 +147,7 @@ def build_profile(choices: SetupChoices) -> LabProfile:
             "image_or_vm": PLACEHOLDER_IMAGES.get(choices.driver, ""),
             "sensor": sensor,
             "telemetry": TelemetryConfig(kind=choices.telemetry, endpoint_env=endpoint_env, token_env=token_env),
+            "driver_options": _ingest_options(choices),
         },
         "this combination",
     )
@@ -118,9 +171,14 @@ def write_setup(choices: SetupChoices, output: Path, env: Mapping[str, str], for
     is_new = not env_example.exists()
     if is_new:
         env_example.write_text(ENV_EXAMPLE, encoding="utf-8")
+    guest_steps = (
+        _ingest_steps(choices)
+        if choices.driver is DriverKind.http_ingest
+        else build_sensor(profile, env).setup_instructions()
+    )
     steps = [
         *DRIVER_STEPS[choices.driver],
-        *build_sensor(profile, env).setup_instructions(),
+        *guest_steps,
         *TELEMETRY_STEPS[choices.telemetry],
         "Copy .env.example to .env, fill in the values you need, and keep .env out of git.",
         f"Run `burnbox doctor`, then `burnbox up {choices.profile_name}`.",

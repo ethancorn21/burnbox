@@ -5,7 +5,7 @@ from typing import Any
 
 from burnbox.errors import VerifierError
 from burnbox.models import TelemetryKind
-from burnbox.telemetry.base import QueryWindow
+from burnbox.telemetry.base import CORRELATION_FIELD, QueryWindow
 from burnbox.telemetry.logscale import RemoteSearchVerifier
 
 Searcher = Callable[[str, QueryWindow], list[dict[str, Any]]]
@@ -38,7 +38,8 @@ class SplunkVerifier(PluggableSearchVerifier):
             return query
         body = query.strip().removeprefix("search ")
         host = window.host.replace("\\", "\\\\").replace('"', '\\"')
-        return f'search index="{self.index}" host="{host}" {body}'
+        marker = f' {CORRELATION_FIELD}="{window.correlation_id}"' if window.correlation_id else ""
+        return f'search index="{self.index}" host="{host}"{marker} {body}'
 
 
 class SentinelVerifier(PluggableSearchVerifier):

@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from http.client import HTTPException
 from typing import Any, Protocol
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -34,6 +35,7 @@ class HttpTransport(Protocol):
         headers: Mapping[str, str] | None = None,
         json_body: Any = None,
         form: Mapping[str, str] | None = None,
+        timeout: float = REQUEST_TIMEOUT_SECONDS,
     ) -> HttpResponse: ...
 
 
@@ -49,6 +51,7 @@ def urllib_transport(
     headers: Mapping[str, str] | None = None,
     json_body: Any = None,
     form: Mapping[str, str] | None = None,
+    timeout: float = REQUEST_TIMEOUT_SECONDS,
 ) -> HttpResponse:
     prepared = {"Accept": "application/json", **(headers or {})}
     data = None
@@ -60,10 +63,10 @@ def urllib_transport(
         prepared["Content-Type"] = "application/x-www-form-urlencoded"
     request = Request(url, data=data, headers=prepared, method=method)
     try:
-        with build_opener(RefuseRedirects).open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+        with build_opener(RefuseRedirects).open(request, timeout=timeout) as response:
             return HttpResponse(response.status, response.read().decode("utf-8", "replace"))
     except HTTPError as error:
         return HttpResponse(error.code, error.read().decode("utf-8", "replace"))
-    except (URLError, TimeoutError) as error:
+    except (OSError, HTTPException) as error:
         reason = getattr(error, "reason", error)
         raise BurnboxError(f"cannot reach {request.host}: {reason}") from error

@@ -14,6 +14,30 @@ profiles:
     driver_options:
       mode: simulate
 
+  identity-local:
+    os: identity
+    driver: http-ingest
+    telemetry:
+      kind: local-sigma
+    driver_options:
+      format: logscale-hec
+      dry_run: true
+
+  identity-logscale:
+    os: identity
+    driver: http-ingest
+    telemetry:
+      kind: logscale
+      endpoint_env: LOGSCALE_URL
+      token_env: LOGSCALE_TOKEN
+      repo_or_index: burnbox-test
+      ingest_timeout_seconds: 120
+    driver_options:
+      format: logscale-hec
+      endpoint_env: BURNBOX_INGEST_URL
+      token_env: BURNBOX_INGEST_TOKEN
+      sourcetype: json
+
   linux-docker:
     os: linux
     driver: docker

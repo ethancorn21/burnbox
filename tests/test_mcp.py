@@ -17,6 +17,8 @@ TOOLS = {
     "lab_status",
     "lab_up",
     "lab_exec",
+    "lab_send_events",
+    "lab_list_templates",
     "lab_telemetry",
     "lab_verify",
     "lab_revert",

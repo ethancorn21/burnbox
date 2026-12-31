@@ -23,6 +23,9 @@ BUILTIN_PROFILES = {
     "local-mock": LabProfile(name="local-mock"),
     "local-mock-windows": LabProfile(name="local-mock-windows", os=OSKind.windows),
     "docker-linux": LabProfile(name="docker-linux", driver=DriverKind.docker),
+    "identity-local": LabProfile(
+        name="identity-local", os=OSKind.identity, driver=DriverKind.http_ingest, driver_options={"dry_run": True}
+    ),
 }
 
 

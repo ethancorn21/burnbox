@@ -6,9 +6,11 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
 from burnbox.derive import Origin, derive_events, resolve_shell
 from burnbox.errors import DriverError
+from burnbox.httpclient import HttpTransport, urllib_transport
 from burnbox.models import (
     DoctorCheck,
     DriverKind,
@@ -27,6 +29,7 @@ DEFAULT_EXEC_TIMEOUT = 120.0
 DEFAULT_BOOT_TIMEOUT = 300.0
 READY_POLL_SECONDS = 2.0
 OUTPUT_LIMIT = 4000
+EVENTS_HINT = "Use a profile with driver: http-ingest, for example identity-local."
 SNAPSHOT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$")
 
 
@@ -53,6 +56,7 @@ class LabDriver(ABC):
     tool: str = ""
     missing_tool_hint: str = ""
     supports_sensors = True
+    supports_events = False
 
     def __init__(
         self,
@@ -61,12 +65,14 @@ class LabDriver(ABC):
         runner: CommandRunner = run_command,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        transport: HttpTransport = urllib_transport,
     ) -> None:
         self.state_dir = state_dir
         self.env = env
         self.runner = runner
         self.sleep = sleep
         self.clock = clock
+        self.transport = transport
 
     @abstractmethod
     def up(self, lab: LabInstance) -> LabInstance: ...
@@ -116,8 +122,7 @@ class LabDriver(ABC):
         correlation_id: str | None = None,
         timeout: float = DEFAULT_EXEC_TIMEOUT,
     ) -> ExecResult:
-        if lab.status is not LabStatus.running:
-            raise DriverError(f"lab {lab.lab_id} is {lab.status.value}, not running")
+        self._require_running(lab)
         chosen_shell = resolve_shell(lab.os, shell)
         correlation = correlation_id or new_correlation_id()
         simulated = self.is_simulated(lab)
@@ -160,6 +165,19 @@ class LabDriver(ABC):
             timed_out=result.timed_out,
             events=[*derived, *(event.model_copy(update={"correlation_id": correlation}) for event in observed)],
         )
+
+    def send_events(
+        self,
+        lab: LabInstance,
+        events: list[dict[str, Any]],
+        correlation_id: str | None = None,
+        timeout: float = DEFAULT_EXEC_TIMEOUT,
+    ) -> ExecResult:
+        raise DriverError(f"the {self.kind.value} driver runs commands and cannot send events", EVENTS_HINT)
+
+    def _require_running(self, lab: LabInstance) -> None:
+        if lab.status is not LabStatus.running:
+            raise DriverError(f"lab {lab.lab_id} is {lab.status.value}, not running")
 
     def _sensor_cursor(self, lab: LabInstance, sensor: SensorAdapter) -> str:
         result = self.run_script(lab, sensor.render_cursor(), DEFAULT_EXEC_TIMEOUT)

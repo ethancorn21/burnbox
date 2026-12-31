@@ -1,0 +1,110 @@
+name: entra-device-code-phish
+description: >-
+  Device code phishing against Entra ID, ordinary sign-ins, and rewrites of the attack. The identity-local profile checks
+  the rule on this machine and sends nothing.
+profile: identity-local
+rule_path: ../rules/entra_device_code_phish.yml
+true_positives:
+  - name: device code sign-in from an unmanaged device abroad
+    tags: [attack.t1528]
+    events:
+      - template: entra.signin
+        overrides:
+          authenticationProtocol: deviceCode
+          originalTransferMethod: deviceCodeFlow
+          ipAddress: 203.0.113.77
+          location.city: Moscow
+          location.state: Moskva
+          location.countryOrRegion: RU
+  - name: code prompt followed by a completed sign-in
+    tags: [attack.t1566.002, attack.t1528]
+    events:
+      - template: entra.signin
+        offset_seconds: -45
+        overrides:
+          authenticationProtocol: deviceCode
+          originalTransferMethod: deviceCodeFlow
+          correlationId: 99999999-0000-4000-8000-000000000001
+          resultType: '50199'
+          status.errorCode: 50199
+          status.failureReason: For security reasons, user confirmation is required for this request.
+          conditionalAccessStatus: notApplied
+      - template: entra.signin
+        overrides:
+          authenticationProtocol: deviceCode
+          originalTransferMethod: deviceCodeFlow
+          correlationId: 99999999-0000-4000-8000-000000000001
+false_positives:
+  - name: browser sign-in from an unmanaged device
+    events:
+      - template: entra.signin
+        overrides:
+          clientAppUsed: Browser
+  - name: device code on a managed and compliant laptop
+    events:
+      - template: entra.signin
+        overrides:
+          authenticationProtocol: deviceCode
+          originalTransferMethod: deviceCodeFlow
+          deviceDetail.deviceId: 77777777-0000-4000-8000-000000000002
+          deviceDetail.displayName: LAPTOP-ALICE
+          deviceDetail.trustType: Azure AD joined
+          deviceDetail.isManaged: true
+          deviceDetail.isCompliant: true
+  - name: meeting room device on the corporate network
+    events:
+      - template: entra.signin
+        overrides:
+          authenticationProtocol: deviceCode
+          originalTransferMethod: deviceCodeFlow
+          ipAddress: 198.51.100.20
+          userPrincipalName: room-101@corp.example
+          userDisplayName: Room 101
+          appDisplayName: Microsoft Teams
+  - name: device code that nobody approved
+    events:
+      - template: entra.signin
+        overrides:
+          authenticationProtocol: deviceCode
+          originalTransferMethod: deviceCodeFlow
+          resultType: '50199'
+          status.errorCode: 50199
+          conditionalAccessStatus: notApplied
+evasion_mutations:
+  - name: residential proxy in the home city of the victim
+    events:
+      - template: entra.signin
+        overrides:
+          authenticationProtocol: deviceCode
+          originalTransferMethod: deviceCodeFlow
+          ipAddress: 192.0.2.44
+          autonomousSystemNumber: 64511
+  - name: another first-party client in place of the Azure CLI
+    events:
+      - template: entra.signin
+        overrides:
+          authenticationProtocol: deviceCode
+          originalTransferMethod: deviceCodeFlow
+          appId: d3590ed6-52b3-4102-aeff-aad2292ab01c
+          appDisplayName: Microsoft Office
+  - name: managed device that is out of compliance
+    events:
+      - template: entra.signin
+        overrides:
+          authenticationProtocol: deviceCode
+          originalTransferMethod: deviceCodeFlow
+          deviceDetail.isManaged: true
+  - name: non-interactive token refresh after the phish
+    description: >-
+      Stays uncaught on purpose. The refresh has no deviceCode protocol, but originalTransferMethod still says
+      deviceCodeFlow. A second rule on that field would close the gap.
+    events:
+      - template: entra.signin
+        overrides:
+          category: NonInteractiveUserSignInLogs
+          isInteractive: false
+          signInEventTypes: [nonInteractiveUser]
+          authenticationProtocol: none
+          originalTransferMethod: deviceCodeFlow
+          incomingTokenType: refreshToken
+          ipAddress: 203.0.113.77

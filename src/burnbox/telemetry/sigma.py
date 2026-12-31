@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import ipaddress
 import itertools
+import json
 import operator
 import re
 from collections.abc import Callable, Iterator
@@ -15,11 +16,14 @@ import yaml
 
 from burnbox.errors import RuleError
 from burnbox.models import TelemetryEvent, TelemetryKind
-from burnbox.telemetry.base import QueryWindow, RuleSource, TelemetryVerifier, Verdict
+from burnbox.paths import read_path
+from burnbox.telemetry.base import CORRELATION_FIELD, QueryWindow, RuleSource, TelemetryVerifier, Verdict
 from burnbox.yamlio import UniqueKeyLoader
 
 HARNESS_KEY = "burnbox"
 WRAPPER_ROLE = "shell-wrapper"
+INGESTED_SOURCE = "synthetic-json"
+MARKER_FIELDS = {"burnbox_test", "burnbox_lab_id", CORRELATION_FIELD}
 SHOWN_LENGTH = 160
 OS_PRODUCTS = {"linux", "windows", "macos"}
 
@@ -161,6 +165,8 @@ def _compile_tokens(tokens: Tokens, cased: bool) -> re.Pattern[str]:
 
 
 def _to_text(value: Any) -> str:
+    if isinstance(value, dict | list):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
     return str(value).lower() if isinstance(value, bool) else str(value)
 
 
@@ -256,19 +262,36 @@ def is_wrapper(event: TelemetryEvent) -> bool:
     return event.raw.get(HARNESS_KEY, {}).get("role") == WRAPPER_ROLE
 
 
+def is_ingested(event: TelemetryEvent) -> bool:
+    return event.raw.get(HARNESS_KEY, {}).get("source") == INGESTED_SOURCE
+
+
+def describe_event(event: TelemetryEvent) -> str:
+    if event.image or event.command_line or not is_ingested(event):
+        return f"{event.image} | {event.command_line}"
+    return f"{event.event_type} | user {event.user or 'unknown'}"
+
+
 def event_fields(event: TelemetryEvent, name: str) -> list[Any]:
-    value = None
     attribute = FIELD_ALIASES.get(name.lower())
-    if attribute:
-        value = getattr(event, attribute)
-    if value is None:
-        value = event.raw.get(name)
-    if value is None:
-        lowered = name.lower()
-        value = next((item for key, item in event.raw.items() if key.lower() == lowered), None)
-    if isinstance(value, list):
-        return value or [None]
-    return [value]
+    mapped = getattr(event, attribute) if attribute else None
+    if mapped is not None and not is_ingested(event):
+        return [mapped]
+    found = [
+        item
+        for value in read_path(event.raw, name)
+        for item in (value if isinstance(value, list) else [value])
+        if item is not None
+    ]
+    return found or [mapped]
+
+
+def _leaf_values(value: Any) -> Iterator[str]:
+    if isinstance(value, dict | list):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _leaf_values(item)
+    elif value is not None:
+        yield _to_text(value)
 
 
 def keyword_values(event: TelemetryEvent) -> Iterator[str]:
@@ -277,8 +300,8 @@ def keyword_values(event: TelemetryEvent) -> Iterator[str]:
         if value is not None:
             yield _to_text(value)
     for key, value in event.raw.items():
-        if key != HARNESS_KEY and value is not None:
-            yield _to_text(value)
+        if key != HARNESS_KEY and key not in MARKER_FIELDS:
+            yield from _leaf_values(value)
 
 
 @dataclass(frozen=True)
@@ -297,8 +320,8 @@ class DetectionTest:
     def describe_failure(self, event: TelemetryEvent) -> str:
         if self.field is None:
             return f"no event field contains {self.expected}"
-        actual = event_fields(event, self.field)[0]
-        return f"{self.label} wants {self.expected}, got {_show(actual)}"
+        actual = _describe_values(event_fields(event, self.field), False)
+        return f"{self.label} wants {self.expected}, got {actual}"
 
 
 @dataclass(frozen=True)
@@ -525,7 +548,7 @@ class SigmaRule:
             applicable, key=lambda event: (sum(self.selection_results(event).values()), not is_wrapper(event))
         )
         results = self.selection_results(closest)
-        lines = [f"Closest event: {closest.image} | {closest.command_line}"]
+        lines = [f"Closest event: {describe_event(closest)}"]
         for name, matched in results.items():
             if matched:
                 lines.append(f"  {name}: matched")
@@ -535,7 +558,7 @@ class SigmaRule:
 
     def explain_hit(self, event: TelemetryEvent) -> str:
         matched = [name for name, hit in self.selection_results(event).items() if hit]
-        return f"Fired on: {event.image} | {event.command_line}\n  matched: {', '.join(matched) or 'none'}"
+        return f"Fired on: {describe_event(event)}\n  matched: {', '.join(matched) or 'none'}"
 
 
 class SigmaVerifier(TelemetryVerifier):

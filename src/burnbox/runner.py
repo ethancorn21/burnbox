@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
-from burnbox.drivers.base import new_correlation_id
+from burnbox.drivers.base import EVENTS_HINT, new_correlation_id
 from burnbox.errors import BurnboxError, ConfigError, DriverError
 from burnbox.manager import LabManager
 from burnbox.models import (
@@ -20,6 +20,7 @@ from burnbox.models import (
 )
 from burnbox.telemetry.base import QueryWindow, RuleSource, TelemetryVerifier, Verdict
 from burnbox.telemetry.sigma import is_wrapper
+from burnbox.templates import render_event_spec
 
 MAX_REPORTED_EVENTS = 20
 MISSING_COMMAND = re.compile(
@@ -64,6 +65,7 @@ class VerificationRunner:
         self, suite: DetectionSuite, rule: RuleSource, lab_id: str | None = None, keep_lab: bool = False
     ) -> VerificationReport:
         self.verifier.check_rule(rule)
+        self._check_events(suite)
         started = utcnow()
         lab = self.manager.store.get(lab_id) if lab_id else self.manager.up(baseline=keep_lab)
         owns_lab = lab_id is None
@@ -77,11 +79,26 @@ class VerificationRunner:
                 messages = self._tear_down(lab)
         return self._report(suite, rule, lab, cases, started, not owns_lab or keep_lab, messages)
 
+    def _check_events(self, suite: DetectionSuite) -> None:
+        driver = self.manager.driver
+        for _, case in suite.cases():
+            if case.events is None:
+                continue
+            if not driver.supports_events:
+                raise ConfigError(
+                    f"case {case.name!r} sends events, but the {driver.kind.value} driver runs commands", EVENTS_HINT
+                )
+            for spec in case.events:
+                try:
+                    render_event_spec(spec, utcnow())
+                except ConfigError as error:
+                    raise ConfigError(f"case {case.name!r}: {error.message}", error.hint) from error
+
     def _reject_simulated_remote_search(self, lab: LabInstance) -> None:
         if self.verifier.kind is not TelemetryKind.local_sigma and self.manager.driver.is_simulated(lab):
             raise ConfigError(
                 f"a simulated lab sends nothing to {self.verifier.kind.value}",
-                "Use the local-sigma verifier, or a lab with a real sensor.",
+                "Use the local-sigma verifier, a lab with a real sensor, or http-ingest without dry_run.",
             )
 
     def _tear_down(self, lab: LabInstance) -> list[str]:
@@ -93,7 +110,10 @@ class VerificationRunner:
     def _execute(self, lab: LabInstance, kind: CaseKind, case: DetectionTestCase) -> ExecutedCase:
         correlation_id = new_correlation_id()
         try:
-            result = self.manager.exec(lab.lab_id, case.command, case.shell, correlation_id)
+            if case.events is not None:
+                result = self.manager.send_events(lab.lab_id, case.events, correlation_id)
+            else:
+                result = self.manager.exec(lab.lab_id, case.action, case.shell, correlation_id)
         except DriverError as error:
             return ExecutedCase(kind, case, correlation_id, error=error.message)
         return ExecutedCase(kind, case, correlation_id, result)
@@ -103,15 +123,20 @@ class VerificationRunner:
             return CaseResult(
                 name=item.case.name,
                 kind=item.kind,
-                command=item.case.command,
+                command=item.case.action,
                 passed=False,
                 correlation_id=item.correlation_id,
-                feedback="The command did not run, so this case proves nothing about the rule.",
+                feedback=f"{self._not_run()}, so this case proves nothing about the rule.",
                 error=item.error,
             )
         result = item.result
         events = [event for event in result.events if event.correlation_id == item.correlation_id]
-        window = QueryWindow(result.started_at, result.finished_at, str(lab.metadata.get("hostname", "")))
+        window = QueryWindow(
+            result.started_at,
+            result.finished_at,
+            str(lab.metadata.get("hostname", "")),
+            item.correlation_id if self.manager.driver.supports_events else "",
+        )
         verdict = self.verifier.evaluate(rule, events, window)
         should_fire = item.kind is not CaseKind.false_positive
         passed = verdict.fired == should_fire
@@ -119,7 +144,7 @@ class VerificationRunner:
         return CaseResult(
             name=item.case.name,
             kind=item.kind,
-            command=item.case.command,
+            command=item.case.action,
             passed=passed,
             rule_fired=verdict.fired,
             correlation_id=item.correlation_id,
@@ -130,6 +155,9 @@ class VerificationRunner:
             feedback=summary if passed else f"{summary}\n{verdict.explanation}".strip(),
             warnings=self._warnings(item, result, verdict),
         )
+
+    def _not_run(self) -> str:
+        return "The events were not sent" if self.manager.driver.supports_events else "The command did not run"
 
     def _warnings(self, item: ExecutedCase, result: ExecResult, verdict: Verdict) -> list[str]:
         warnings = list(verdict.warnings)
@@ -167,6 +195,7 @@ class VerificationRunner:
             suite_name=suite.name,
             rule_title=rule.title,
             profile_name=lab.profile_name,
+            driver=lab.driver,
             lab_id=lab.lab_id,
             lab_kept=lab_kept,
             verifier=self.verifier.kind,

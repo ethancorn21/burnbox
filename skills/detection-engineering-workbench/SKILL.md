@@ -1,6 +1,6 @@
 ---
 name: detection-engineering-workbench
-description: Write, test and harden a detection rule in a disposable lab with burnbox. Use when asked to create or tune a Sigma or LogScale detection, test a rule for true and false positives, check a rule against evasions, or reproduce an attack technique to see its telemetry.
+description: Write, test and harden a detection rule in a disposable lab with burnbox. Use when asked to create or tune a Sigma or LogScale detection, test a rule for true and false positives, check a rule against evasions, reproduce an attack technique to see its telemetry, or test an identity, SaaS or cloud rule (Entra ID, Okta, AWS CloudTrail) with synthetic events.
 ---
 
 # Detection engineering workbench
@@ -27,6 +27,30 @@ Use the MCP tools below. Without MCP, run the same steps with the CLI: `burnbox 
 8. **Clean up.** Call `lab_nuke` for each lab that you started. Check with `lab_status`.
 9. **Report** with the scorecard below.
 
+## Identity, SaaS and cloud rules
+
+These have no host, so a case sends JSON events and not a command.
+
+1. Use the profile `identity-local`. It checks the rule locally and sends nothing.
+2. Call `lab_list_templates` and write the rule on the fields that you see there. Nested fields use dots, for example
+   `location.countryOrRegion`. If the user has a real log, use it as a raw event: it is better evidence than a template.
+3. Try one event with `lab_up` and `lab_send_events`. Then write the suite with `events` in place of `command`.
+4. To test in the SIEM, use a profile with `driver: http-ingest`, `dry_run: false` and a remote verifier. Ask the user
+   first: confirm that the connector is only for tests and that the SOC knows. `lab_nuke` does not delete sent events.
+
+```yaml
+true_positives:
+  - name: device code from an unmanaged device
+    events:
+      - template: entra.signin
+        offset_seconds: -30
+        overrides: {authenticationProtocol: deviceCode, location.countryOrRegion: RU}
+```
+
+A misspelled override adds a new field without an error, so read the returned event. False positives to try: managed and
+compliant device, corporate IP address, service account, failed attempt. Evasions to try: residential proxy in the home
+country, another client app, legacy authentication, non-interactive token refresh, the same action through another API.
+
 ## Choose false positives that could really fire
 
 Take the attack and keep one half of it: the same tool with a normal purpose, the same flag on another tool, the same
@@ -48,6 +72,8 @@ Do not delete a mutation because the rule misses it. A known gap is a result.
 ## Read the results honestly
 
 - `simulated: true` means that nothing ran. Say so in the report.
+- `raw.burnbox.source: synthetic-json` means that you wrote the event. It proves that the rule matches those fields, not
+  that the real service logs them.
 - `raw.burnbox.source: derived-from-command` means that the event comes from reading the command line, not from a sensor.
 - A warning about a missing program means that the attack did not really happen. Use an image that has the program.
 - A warning that no event fits the logsource means that the case did not test the rule.
@@ -58,6 +84,7 @@ Do not delete a mutation because the rule misses it. A known gap is a result.
 - Run payloads only in a lab. Never run them in your own shell.
 - `driver_options.mode: execute` on `local-mock` runs commands on the user's machine. Use it only for harmless commands.
 - Use harmless payloads: print a line, or call a host under `example.com`.
+- Send events only to a dedicated test connector, never to a production one.
 - Never print or store a CID, token or password. Name the environment variable instead.
 - For Falcon labs keep the grouping tag. If `lab_nuke` returns `cleanup_ok: false`, give the user the message, because a
   host is still visible in their console.

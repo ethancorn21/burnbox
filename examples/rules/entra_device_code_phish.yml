@@ -1,0 +1,35 @@
+title: Suspicious Entra ID Device Code Sign-In
+id: 3f0f4b1e-8a52-4a0e-9a3c-5b7c1d2e6f90
+status: experimental
+description: >-
+  A user completes the OAuth device code flow from a device that is not managed and compliant, outside the corporate
+  network. In device code phishing the attacker starts the flow and the victim enters the code, so the sign-in passes MFA
+  and the attacker receives the tokens. Field names follow the Microsoft Graph signIn resource, plus resultType from the
+  Azure Monitor sign-in log. Replace 198.51.100.0/24 with your own egress ranges.
+references:
+  - https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-authentication-flows
+  - https://attack.mitre.org/techniques/T1528/
+  - https://attack.mitre.org/techniques/T1566/002/
+author: burnbox
+tags:
+  - attack.initial-access
+  - attack.t1566.002
+  - attack.credential-access
+  - attack.t1528
+logsource:
+  product: azure
+  service: signinlogs
+detection:
+  selection:
+    authenticationProtocol: deviceCode
+    resultType: '0'
+  filter_managed_device:
+    deviceDetail.isManaged: true
+    deviceDetail.isCompliant: true
+  filter_corporate_network:
+    ipAddress|cidr: 198.51.100.0/24
+  condition: selection and not 1 of filter_*
+falsepositives:
+  - Developers who use az login --use-device-code from an unmanaged device or a remote host
+  - Meeting room devices and other hardware without a browser
+level: high

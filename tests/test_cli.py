@@ -143,7 +143,7 @@ def test_doctor():
 
 
 def test_unknown_profile_lists_the_choices():
-    assert "docker-linux, local-mock, local-mock-windows" in invoke("up", "nope", code=2).output
+    assert "docker-linux, identity-local, local-mock, local-mock-windows" in invoke("up", "nope", code=2).output
 
 
 def test_config_errors_name_the_field(tmp_path):

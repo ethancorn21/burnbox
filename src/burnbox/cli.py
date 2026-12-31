@@ -13,12 +13,14 @@ from rich.table import Table
 
 from burnbox import __version__
 from burnbox.config import CONFIG_NAME
+from burnbox.drivers.http_ingest import HTTP_SHELL
 from burnbox.envfile import load_environment
 from burnbox.errors import BurnboxError
 from burnbox.models import (
     CaseKind,
     CaseResult,
     DriverKind,
+    ExecResult,
     OSKind,
     SensorKind,
     TelemetryEvent,
@@ -26,6 +28,8 @@ from burnbox.models import (
     VerificationReport,
 )
 from burnbox.setup_wizard import SetupChoices, write_setup
+from burnbox.telemetry.sigma import is_ingested
+from burnbox.templates import list_templates
 from burnbox.workbench import Workbench
 
 EXIT_FAILED = 1
@@ -117,9 +121,12 @@ def init(
     force: Annotated[bool, typer.Option("--force", help="Replace a profile that has the same name.")] = False,
 ) -> None:
     ask = not defaults and None in (os, driver, sensor, telemetry)
-    chosen_os = _choose(OSKind, os, OSKind.linux, "Lab OS", ask)
-    chosen_driver = _choose(DriverKind, driver, DriverKind.local_mock, "Lab runtime", ask)
-    chosen_sensor = _choose(SensorKind, sensor, SensorKind.local_telemetry, "Sensor", ask)
+    usual_os = OSKind.identity if driver is DriverKind.http_ingest else OSKind.linux
+    chosen_os = _choose(OSKind, os, usual_os, "Lab OS, or identity for SaaS and cloud logs", ask)
+    usual_driver = DriverKind.http_ingest if chosen_os is OSKind.identity else DriverKind.local_mock
+    chosen_driver = _choose(DriverKind, driver, usual_driver, "Lab runtime", ask)
+    has_guest = chosen_driver is not DriverKind.http_ingest
+    chosen_sensor = _choose(SensorKind, sensor, SensorKind.local_telemetry, "Sensor", ask and has_guest)
     chosen_telemetry = _choose(TelemetryKind, telemetry, TelemetryKind.local_sigma, "Rule verifier", ask)
     suggested = f"{chosen_os.value}-{chosen_driver.value}"
     name = profile_name or (typer.prompt("Profile name", default=suggested) if ask else suggested)
@@ -166,11 +173,20 @@ def up(
         console.print(f"[yellow]Warning:[/] {escape(warning)}")
 
 
-@app.command("exec", help="Run one command in a lab. Exits with the exit code of the command.")
+def _exec_mode(result: ExecResult) -> str:
+    if result.shell == HTTP_SHELL:
+        return "dry run, not sent" if result.simulated else "sent"
+    return "simulated, not run" if result.simulated else f"exit {result.exit_code}"
+
+
+@app.command(
+    "exec",
+    help="Run one command in a lab, or send JSON events in an http-ingest lab. Exits with the command's exit code.",
+)
 def exec_command(
     context: typer.Context,
     lab_id: LabArgument,
-    command: Annotated[str, typer.Argument(help="Command line, quoted as one argument.")],
+    command: Annotated[str, typer.Argument(help="Command line or JSON, quoted as one argument.")],
     shell: Annotated[str | None, typer.Option("--shell", help="Shell to use inside the lab.")] = None,
     timeout: Annotated[float, typer.Option("--timeout", help="Seconds to wait.")] = 120.0,
     as_json: JsonOption = False,
@@ -184,9 +200,23 @@ def exec_command(
             typer.echo(result.stdout, nl=not result.stdout.endswith("\n"))
         if result.stderr:
             typer.echo(result.stderr, nl=not result.stderr.endswith("\n"), err=True)
-        mode = "simulated, not run" if result.simulated else f"exit {result.exit_code}"
+        mode = _exec_mode(result)
         Console(stderr=True).print(f"[dim]{mode}, {len(result.events)} event(s) recorded[/]")
     raise typer.Exit(result.exit_code)
+
+
+@app.command(help="List the identity event templates, or print an example event for one of them.")
+def templates(name: Annotated[str | None, typer.Argument(help="Template name.")] = None) -> None:
+    available = {template["name"]: template for template in list_templates()}
+    if name is None:
+        table = Table("Template", "Time field", "Description", title="Event templates")
+        for template in available.values():
+            table.add_row(template["name"], template["time_field"], escape(template["description"]))
+        _console().print(table)
+        return
+    if name not in available:
+        raise typer.BadParameter(f"unknown template {name!r}, pick one of: {', '.join(available)}")
+    _print_json(available[name]["example"])
 
 
 def _event_detail(event: TelemetryEvent) -> str:
@@ -196,6 +226,8 @@ def _event_detail(event: TelemetryEvent) -> str:
         return event.target_filename
     if event.dest_port:
         return f"{event.dest_ip or event.raw.get('DestinationHostname', '')}:{event.dest_port}"
+    if is_ingested(event) and event.user:
+        return f"user {event.user}"
     return str(event.raw.get("ScriptBlockText") or event.raw.get("line") or "")
 
 
@@ -222,12 +254,12 @@ def _percent(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.0%}"
 
 
-def _render_case(console: Console, case: CaseResult) -> None:
+def _render_case(console: Console, case: CaseResult, prompt: str) -> None:
     if case.passed and not case.warnings:
         return
     if not case.passed:
         console.print(f"\n[bold]{KIND_LABELS[case.kind]}: {escape(case.name)}[/]")
-        console.print(f"  $ {escape(case.command)}")
+        console.print(f"  {prompt} {escape(case.command)}")
         console.print(escape(case.feedback))
         if case.error:
             console.print(f"[red]Error:[/] {escape(case.error)}")
@@ -236,6 +268,7 @@ def _render_case(console: Console, case: CaseResult) -> None:
 
 
 def _render_report(report: VerificationReport) -> None:
+    sends_events = report.driver is DriverKind.http_ingest
     console = _console()
     table = Table("Case", "Kind", "Rule fired", "Result", title=escape(f"{report.rule_title} ({report.suite_name})"))
     for case in report.cases:
@@ -255,9 +288,14 @@ def _render_report(report: VerificationReport) -> None:
     )
     console.print(f"Verdict: [{VERDICT_STYLES[report.verdict]}]{report.verdict}[/]")
     if report.simulated:
-        console.print("[dim]Simulated lab: commands were parsed into events, not run.[/]")
+        note = (
+            "Dry run: events were built and checked here, not sent."
+            if sends_events
+            else "Simulated lab: commands were parsed into events, not run."
+        )
+        console.print(f"[dim]{note}[/]")
     for case in report.cases:
-        _render_case(console, case)
+        _render_case(console, case, "events:" if sends_events else "$")
     for message in report.messages:
         console.print(f"[dim]{escape(message)}[/]")
     if report.lab_kept:

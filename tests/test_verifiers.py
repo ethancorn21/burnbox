@@ -91,6 +91,14 @@ def test_logscale_gives_up_after_the_ingest_timeout(http):
     assert "after waiting 25s" in verdict.explanation
 
 
+def test_a_window_that_ends_in_the_future_does_not_extend_the_wait(http):
+    clock = Clock()
+    job(http, {"done": True, "events": []})
+    window = QueryWindow(START, WINDOW.end + timedelta(hours=1), "lab-host")
+    assert not logscale(http, clock, ingest_timeout=25, poll_interval=10).evaluate(QUERY, [], window).fired
+    assert clock.sleeps == [10, 10, 5]
+
+
 @pytest.mark.parametrize(("status", "message"), [(401, "refused the token"), (404, "not found"), (500, "HTTP 500")])
 def test_logscale_http_errors(http, status, message):
     http.on("POST", "/queryjobs", status, "oops")

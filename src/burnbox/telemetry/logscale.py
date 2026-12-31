@@ -10,7 +10,7 @@ from urllib.parse import quote
 from burnbox.errors import VerifierError
 from burnbox.httpclient import HttpTransport, urllib_transport
 from burnbox.models import OSKind, TelemetryEvent, TelemetryKind
-from burnbox.telemetry.base import QueryWindow, RuleSource, TelemetryVerifier, Verdict
+from burnbox.telemetry.base import CORRELATION_FIELD, QueryWindow, RuleSource, TelemetryVerifier, Verdict
 
 QUERY_JOB_TIMEOUT_SECONDS = 120.0
 QUERY_JOB_POLL_SECONDS = 1.0
@@ -46,6 +46,12 @@ def row_to_event(row: dict[str, Any], window: QueryWindow) -> TelemetryEvent:
     )
 
 
+def _scope(window: QueryWindow) -> str:
+    if window.correlation_id:
+        return f"with {CORRELATION_FIELD} {window.correlation_id!r}"
+    return f"on host {window.host!r}"
+
+
 class RemoteSearchVerifier(TelemetryVerifier):
     query_suffix = ".txt"
 
@@ -72,7 +78,7 @@ class RemoteSearchVerifier(TelemetryVerifier):
 
     def evaluate(self, rule: RuleSource, events: list[TelemetryEvent], window: QueryWindow) -> Verdict:
         query = self.scope_query(rule.native_query(self.query_suffix), window)
-        deadline = window.end.timestamp() + self.ingest_timeout
+        deadline = min(window.end.timestamp(), self.clock()) + self.ingest_timeout
         while True:
             rows = self.search(query, window)
             if rows:
@@ -84,7 +90,7 @@ class RemoteSearchVerifier(TelemetryVerifier):
                     False,
                     [],
                     f"{self.kind.value} returned nothing for {window.start:%H:%M:%S} to {window.end:%H:%M:%S} UTC "
-                    f"on host {window.host!r} after waiting {self.ingest_timeout:g}s for ingest.\nQuery: {query}",
+                    f"{_scope(window)} after waiting {self.ingest_timeout:g}s for ingest.\nQuery: {query}",
                 )
             self.sleep(min(self.poll_interval, remaining))
 
@@ -111,6 +117,8 @@ class LogScaleVerifier(RemoteSearchVerifier):
         self.host_field = host_field
 
     def scope_query(self, query: str, window: QueryWindow) -> str:
+        if window.correlation_id:
+            return f'{CORRELATION_FIELD}="{window.correlation_id}" | {query}'
         if not window.host:
             return query
         host = window.host.replace("\\", "\\\\").replace('"', '\\"')

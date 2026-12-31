@@ -5,16 +5,18 @@ import platform
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
 from burnbox.config import LoadedConfig, load_config, load_suite, parse_suite
 from burnbox.drivers import DRIVERS
-from burnbox.drivers.base import DEFAULT_EXEC_TIMEOUT, lab_profile
+from burnbox.drivers.base import DEFAULT_EXEC_TIMEOUT, LabDriver, lab_profile
 from burnbox.envfile import Redactor, load_environment
 from burnbox.errors import ConfigError
 from burnbox.httpclient import HttpTransport, urllib_transport
 from burnbox.manager import BASELINE, LabManager, NukeResult
 from burnbox.models import (
     DoctorCheck,
+    DriverKind,
     ExecResult,
     LabInstance,
     LabProfile,
@@ -50,10 +52,16 @@ class Workbench:
         loaded = load_config(config_path, environ)
         return cls(loaded, load_environment(loaded.base_dir, environ))
 
+    def _driver(self, kind: type[LabDriver]) -> LabDriver:
+        return kind(self.loaded.state_dir, self.env, runner=self.runner, sleep=self.sleep, transport=self.transport)
+
     def _manager(self, profile: LabProfile) -> LabManager:
-        driver = DRIVERS[profile.driver](self.loaded.state_dir, self.env, runner=self.runner, sleep=self.sleep)
+        driver = self._driver(DRIVERS[profile.driver])
         sensor = build_sensor(profile, self.env, self.transport, self.loaded.base_dir)
-        redactor = Redactor(self.env, (profile.sensor.cid_env, profile.telemetry.token_env))
+        secret_names = [profile.sensor.cid_env, profile.telemetry.token_env]
+        if profile.driver is DriverKind.http_ingest:
+            secret_names.append(profile.ingest_options().token_env)
+        redactor = Redactor(self.env, secret_names)
         return LabManager(profile, driver, sensor, self.store, redactor, self.sleep)
 
     def _manager_for(self, lab_id: str) -> LabManager:
@@ -72,6 +80,11 @@ class Workbench:
         self, lab_id: str, command: str, shell: str | None = None, timeout: float = DEFAULT_EXEC_TIMEOUT
     ) -> ExecResult:
         return self._manager_for(lab_id).exec(lab_id, command, shell, timeout=timeout)
+
+    def send_events(
+        self, lab_id: str, events: list[dict[str, Any]], timeout: float = DEFAULT_EXEC_TIMEOUT
+    ) -> ExecResult:
+        return self._manager_for(lab_id).send_events(lab_id, events, timeout=timeout)
 
     def telemetry(self, lab_id: str, rule_path: Path | None = None) -> list[TelemetryEvent]:
         if not self.store.log_path(lab_id).exists():
@@ -117,7 +130,7 @@ class Workbench:
     def doctor(self) -> list[DoctorCheck]:
         checks = [DoctorCheck(name="python", ok=True, detail=platform.python_version())]
         for driver in DRIVERS.values():
-            checks.append(driver(self.loaded.state_dir, self.env, runner=self.runner, sleep=self.sleep).doctor())
+            checks.append(self._driver(driver).doctor())
         checks.extend(self._environment_checks())
         return checks
 
@@ -142,4 +155,6 @@ class Workbench:
             names += [profile.telemetry.endpoint_env, profile.telemetry.token_env]
         if profile.driver.value == "hyperv":
             names += ["BURNBOX_VM_USER", "BURNBOX_VM_PASSWORD"]
+        if profile.driver is DriverKind.http_ingest and not (options := profile.ingest_options()).dry_run:
+            names += [options.endpoint_env, options.token_env]
         return names

@@ -4,6 +4,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from typing import Any
 
 from burnbox.drivers.base import DEFAULT_EXEC_TIMEOUT, LabDriver
 from burnbox.envfile import Redactor
@@ -152,8 +153,23 @@ class LabManager:
         lab = self.store.get(lab_id)
         with self._redacted_errors():
             result = self.driver.exec(lab, command, shell, self.sensor, correlation_id, timeout)
+        return self._record(result)
+
+    def send_events(
+        self,
+        lab_id: str,
+        events: list[dict[str, Any]],
+        correlation_id: str | None = None,
+        timeout: float = DEFAULT_EXEC_TIMEOUT,
+    ) -> ExecResult:
+        lab = self.store.get(lab_id)
+        with self._redacted_errors():
+            result = self.driver.send_events(lab, events, correlation_id, timeout)
+        return self._record(result)
+
+    def _record(self, result: ExecResult) -> ExecResult:
         clean = ExecResult.model_validate(self.redactor.data(result.model_dump()))
-        self.store.append_events(lab_id, clean.events)
+        self.store.append_events(clean.lab_id, clean.events)
         return clean
 
     def snapshot(self, lab_id: str, name: str) -> LabInstance:

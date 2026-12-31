@@ -66,9 +66,16 @@ class FakeHttp:
         self.routes.append((method, text, HttpResponse(status, body)))
         return self
 
-    def __call__(self, method, url, *, headers=None, json_body=None, form=None) -> HttpResponse:
+    def __call__(self, method, url, *, headers=None, json_body=None, form=None, timeout=None) -> HttpResponse:
         self.requests.append(
-            {"method": method, "url": url, "headers": dict(headers or {}), "json": json_body, "form": form}
+            {
+                "method": method,
+                "url": url,
+                "headers": dict(headers or {}),
+                "json": json_body,
+                "form": form,
+                "timeout": timeout,
+            }
         )
         matching = [item for item in self.routes if item[0] == method and item[1] in url]
         if not matching:
@@ -83,6 +90,8 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("FALCON_CID", "FALCON_CLIENT_ID", "FALCON_CLIENT_SECRET", "FALCON_BASE_URL"):
         monkeypatch.delenv(name, raising=False)
     for name in ("LOGSCALE_URL", "LOGSCALE_TOKEN", "LOGSCALE_REPO", "BURNBOX_CONFIG", "BURNBOX_STATE_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("BURNBOX_INGEST_URL", "BURNBOX_INGEST_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("COLUMNS", "240")
 

@@ -12,6 +12,7 @@ from burnbox.errors import RuleError
 from burnbox.models import DetectionSuite, TelemetryEvent, TelemetryKind
 
 SIGMA_SUFFIXES = {".yml", ".yaml"}
+CORRELATION_FIELD = "burnbox_correlation_id"
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,7 @@ class QueryWindow:
     start: datetime
     end: datetime
     host: str = ""
+    correlation_id: str = ""
 
 
 @dataclass(frozen=True)
